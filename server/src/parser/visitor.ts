@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import { BinaryExpression, BooleanLiteral, CallExpression, Expression, GeneralTableField, getMemberExpressionName, Identifier, IndexExpression, LogicalExpression,
+import { BinaryExpression, BooleanLiteral, CallExpression, Comment_, Expression, GeneralTableField, getMemberExpressionName, Identifier, IndexExpression, LogicalExpression,
   MemberExpression, NilLiteral, NumericLiteral, StringCallExpression, StringLiteral, TableCallExpression,
   TableConstructorExpression, TableKey, TableKeyString, TableValue, UnaryExpression, VarargLiteral,
 } from './expressions';
@@ -10,7 +10,7 @@ import { LabelStatement, BreakStatement, GotoStatement, ReturnStatement, IfState
 } from './statements';
 import { logObj } from './util';
 
-export type VisitableASTNode = Statement | Expression | GeneralIfClause | GeneralTableField;
+export type VisitableASTNode = Statement | Expression | GeneralIfClause | GeneralTableField | Comment_;
 
 export enum NodeVisitingFlags {
   IsAssignmentTarget,
@@ -518,6 +518,10 @@ export abstract class ASTVisitor<T> {
 
     case 'VarargLiteral':
       this.visitVarargLiteral(node);
+      break;
+
+    case 'Comment':
+      // Comments don't need any special handling for definitions/usages
       break;
 
     default:

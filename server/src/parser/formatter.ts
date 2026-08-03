@@ -11,7 +11,7 @@ import {
   TableKeyString, TableValue, UnaryExpression, VarargLiteral, Whitespace,
 } from './expressions';
 import { uinteger } from 'vscode-languageserver-types';
-import { ASTNode, boundsCompare, BoundsCompareResult } from './types';
+import { ASTNode, boundsCompare, BoundsCompareResult, boundsToString } from './types';
 import Operators from './operators';
 import * as util from 'util';
 import { isP8BeginningOfCodeSection, isP8EndOfCodeSection } from './lexer';
@@ -304,8 +304,6 @@ export default class Formatter {
 
       const compareResult = boundsCompare(comment.loc!, currNode.loc!);
 
-      // console.log(`insertComment, (splice:${splice}) comment:`, boundsToString(comment.loc!), 'currNode', currNode.type, boundsToString(currNode.loc!), 'result', compareResult)
-
       if (compareResult === BoundsCompareResult.CONTAINS) {
         this.insertCommentIntoNode(comment, currNode);
         return true;
@@ -314,6 +312,8 @@ export default class Formatter {
         if (splice) {
           // insert it in the array
           body.splice(i, 0, comment);
+          // Also attach it to the node so it's available for doc comments
+          this.putCommentOnNode(currNode, comment);
         } else {
           // put it on the node itself
           this.putCommentOnNode(currNode, comment);

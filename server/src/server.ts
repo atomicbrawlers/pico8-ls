@@ -18,6 +18,7 @@ import { isIdentifierPart } from './parser/lexer';
 import ResolvedFile, { FileResolver, pathToFileURL } from './parser/file-resolver';
 import { Include } from './parser/statements';
 import Formatter, { FormatterOptions } from './parser/formatter';
+import { getFunctionDocComment } from './parser/doc-comment';
 import {
   findProjects, getProjectFiles, iterateProject, ParsedDocumentsMap, Project, ProjectDocument, ProjectDocumentNode,
 } from './projects';
@@ -370,6 +371,17 @@ const documentSettings: Map<string, Thenable<DocumentSettings>> = new Map<string
 // When a document is closed, purge its entry from the cache
 documents.onDidClose(e => documentSettings.delete(e.document.uri));
 
+// When a document is opened, parse it and add to lookup tables
+documents.onDidOpen(e => {
+  const parsed = parseTextDocument(e.document);
+  if (parsed) {
+    parsedDocuments.set(e.document.uri, parsed);
+    // Rebuild project tree and re-scan definitions/usages
+    rebuildProjectTree();
+    projects.forEach(findDefUsagesForProject);
+  }
+});
+
 // Text for open documents
 const documentTextCache: Map<string, TextDocument> = new Map<string, TextDocument>();
 // Symbols for open documents
@@ -482,6 +494,9 @@ function parseTextDocument(textDocument: TextDocument): ProjectDocument | undefi
     const parser = new Parser(ResolvedFile.fromFileURL(textDocument.uri), text, { includeFileResolver: fileResolver });
     const chunk = parser.parse();
     const { errors, symbols, includes } = chunk;
+
+    // Attach comments to AST nodes so they're available for hover
+    new Formatter({ tabSize: 2, insertSpaces: true }).insertComments(chunk);
 
     // Set document info in caches
     const symbolInfo: DocumentSymbol[] = symbols.map(sym => toDocumentSymbol(textDocument, sym));
@@ -752,6 +767,17 @@ connection.onHover((params: HoverParams) => {
   if (info) {
     return {
       contents: toDocumentationMarkdown(identifier, info),
+    };
+  }
+
+  // Check for user-defined functions with doc comments
+  const defUs = getDefinitionsUsagesForPosition(params);
+  if (defUs && defUs.docComment) {
+    return {
+      contents: {
+        kind: 'markdown',
+        value: defUs.docComment,
+      },
     };
   }
 });

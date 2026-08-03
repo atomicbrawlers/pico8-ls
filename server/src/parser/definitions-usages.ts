@@ -6,6 +6,7 @@ import { AssignmentStatement, Chunk, ForGenericStatement, ForNumericStatement, F
 import { Bounds, boundsEqual, boundsSize, CodeLocation } from './types';
 import { ASTVisitor, VisitableASTNode } from './visitor';
 import { BuiltinConstants, Builtins } from './builtins';
+import { getFunctionDocComment } from './doc-comment';
 
 export type DefinitionsUsagesResult = {
   definitionsUsages: DefinitionsUsagesLookup,
@@ -17,10 +18,11 @@ export type DefinitionsUsages = {
   symbolName: string,
   definitions: Bounds[],
   usages: Bounds[],
+  docComment?: string,
 };
 
 function emptyDefinitionsUsages(symbolName: string): DefinitionsUsages {
-  return { symbolName, definitions: [], usages: [] };
+  return { symbolName, definitions: [], usages: [], docComment: undefined };
 }
 
 export type DefinitionsUsagesWithLocation = {
@@ -396,7 +398,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
     return this.scopeStack[0];
   }
 
-  private addDefinition(symbolName: string, loc: Bounds, scopeOverride?: DefUsageScope) {
+  private addDefinition(symbolName: string, loc: Bounds, scopeOverride?: DefUsageScope, docComment?: string) {
     // Note that if we're outside any function block (scopeStack only has 1
     // element), a 'local' variable will still be global
     const scopeToAddTo = scopeOverride || this.topScope();
@@ -406,12 +408,16 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       // Definition/usages lists already exist, just add this occurrence to the lists
       defUs.definitions.push(loc);
       defUs.usages.push(loc);
+      if (docComment) {
+        defUs.docComment = docComment;
+      }
     } else {
       // Definition/usages lists don't already exist. Create them and add to scope.
       defUs = {
         symbolName,
         definitions: [ loc ],
         usages: [ loc ],
+        docComment,
       };
       scopeToAddTo.set(symbolName, defUs);
     }
@@ -462,6 +468,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
     // If the function has an identifier, that's the name.
     let name = node.identifier && getBareFunctionDeclarationName(node);
     let loc = node.identifier && node.identifier.loc!;
+    const docComment = getFunctionDocComment(node);
 
     // Determine new value for "self" if possible
     let self = undefined;
@@ -508,7 +515,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       //   }
       //
       // then a call to init() will know it can go to either one.
-      this.addDefinition(name, loc!, this.globalScope());
+      this.addDefinition(name, loc!, this.globalScope(), docComment);
     }
 
     // Set name to undefined? TODO make sure this is what we want
