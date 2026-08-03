@@ -1,6 +1,6 @@
 {
-	"name": "pico8-ls",
-	"description": "PICO-8 Language Server",
+	"name": "pico8-ls-atomic",
+	"description": "(Atomic) PICO-8 Language Server",
 	"icon": "img/icon.png",
 	"author": "JanPaul Bergeson",
 	"publisher": "PollywogGames",

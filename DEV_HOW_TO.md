@@ -66,7 +66,7 @@ npm run vscode-publish  # packages with vsce and publishes
 2. Press `F5` in VS Code → opens Extension Development Host
 3. Open any `.p8` or `.lua` file to test language features
 
-### Manual Test Without F5
+### Permanent Local Build and Install (Without F5)
 ```bash
 # Build production version
 npm run compile
@@ -75,7 +75,7 @@ npm run compile
 npx vsce package
 
 # Install in VS Code
-code --install-extension pico8-ls-0.6.1.vsix
+code --install-extension pico8-ls-atomic-0.6.1.vsix
 ```
 
 ### Run Language Server Standalone
