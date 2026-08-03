@@ -305,15 +305,25 @@ export default class Formatter {
       const compareResult = boundsCompare(comment.loc!, currNode.loc!);
 
       if (compareResult === BoundsCompareResult.CONTAINS) {
+        // Check if this comment is already attached to the node (e.g., by the parser for doc comments)
+        // If so, don't recurse into the node to avoid duplication
+        if (currNode.comments && currNode.comments.includes(comment)) {
+          return true;
+        }
         this.insertCommentIntoNode(comment, currNode);
         return true;
       } else if (compareResult === BoundsCompareResult.BEFORE) {
         // This comment is before the current statement
+        // Check if this comment is already attached to the node (e.g., by the parser for doc comments)
+        // If so, don't insert it into the body array to avoid duplication
+        if (currNode.comments && currNode.comments.includes(comment)) {
+          // Comment is already attached to the node, skip inserting into body
+          return true;
+        }
         if (splice) {
           // insert it in the array
           body.splice(i, 0, comment);
-          // Also attach it to the node so it's available for doc comments
-          this.putCommentOnNode(currNode, comment);
+          // Don't also attach it to the node - it will be visited as part of the body array
         } else {
           // put it on the node itself
           this.putCommentOnNode(currNode, comment);

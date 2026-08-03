@@ -6,7 +6,7 @@ import { AssignmentStatement, Chunk, ForGenericStatement, ForNumericStatement, F
 import { Bounds, boundsEqual, boundsSize, CodeLocation } from './types';
 import { ASTVisitor, VisitableASTNode } from './visitor';
 import { BuiltinConstants, Builtins } from './builtins';
-import { getFunctionDocComment } from './doc-comment';
+import { getDocComment, getFunctionDocComment, ParsedDocComment } from './doc-comment';
 
 export type DefinitionsUsagesResult = {
   definitionsUsages: DefinitionsUsagesLookup,
@@ -18,7 +18,9 @@ export type DefinitionsUsages = {
   symbolName: string,
   definitions: Bounds[],
   usages: Bounds[],
-  docComment?: string,
+  docComment?: ParsedDocComment,
+  isMethod?: boolean,
+  methodOwner?: string,
 };
 
 function emptyDefinitionsUsages(symbolName: string): DefinitionsUsages {
@@ -398,7 +400,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
     return this.scopeStack[0];
   }
 
-  private addDefinition(symbolName: string, loc: Bounds, scopeOverride?: DefUsageScope, docComment?: string) {
+  private addDefinition(symbolName: string, loc: Bounds, scopeOverride?: DefUsageScope, docComment?: ParsedDocComment, isMethod?: boolean, methodOwner?: string) {
     // Note that if we're outside any function block (scopeStack only has 1
     // element), a 'local' variable will still be global
     const scopeToAddTo = scopeOverride || this.topScope();
@@ -411,6 +413,12 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       if (docComment) {
         defUs.docComment = docComment;
       }
+      if (isMethod !== undefined) {
+        defUs.isMethod = isMethod;
+      }
+      if (methodOwner !== undefined) {
+        defUs.methodOwner = methodOwner;
+      }
     } else {
       // Definition/usages lists don't already exist. Create them and add to scope.
       defUs = {
@@ -418,6 +426,8 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
         definitions: [ loc ],
         usages: [ loc ],
         docComment,
+        isMethod,
+        methodOwner,
       };
       scopeToAddTo.set(symbolName, defUs);
     }
@@ -515,7 +525,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       //   }
       //
       // then a call to init() will know it can go to either one.
-      this.addDefinition(name, loc!, this.globalScope(), docComment);
+      this.addDefinition(name, loc!, this.globalScope(), docComment, !!self, self);
     }
 
     // Set name to undefined? TODO make sure this is what we want
@@ -649,6 +659,16 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
         }
         break;
       }
+
+      // If the table constructor has comments (doc comments), extract them
+      // and add as a definition for the table name
+      if (name && node.comments && node.comments.length > 0) {
+        const docComment = getDocComment(node);
+        if (docComment && (docComment.description || docComment.fields.length > 0 || docComment.class || docComment.type)) {
+          this.addDefinition(name, node.loc!, this.globalScope(), docComment);
+        }
+      }
+
       return new DefUsageScope(DefUsagesScopeType.Table, node.loc!, { name, self });
     }
 

@@ -163,6 +163,10 @@ export function isStatementWithCondition(statement: any): statement is Statement
   return !!statement && statement.condition !== undefined;
 }
 
+export function isFunctionDeclaration(statement: any): statement is FunctionDeclaration {
+  return !!statement && statement.type === 'FunctionDeclaration';
+}
+
 export type Include = { stmt: IncludeStatement, resolvedFile: ResolvedFile };
 
 export type Chunk = {

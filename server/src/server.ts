@@ -18,7 +18,10 @@ import { isIdentifierPart } from './parser/lexer';
 import ResolvedFile, { FileResolver, pathToFileURL } from './parser/file-resolver';
 import { Include } from './parser/statements';
 import Formatter, { FormatterOptions } from './parser/formatter';
-import { getFunctionDocComment } from './parser/doc-comment';
+import { getFunctionDocComment, ParsedDocComment } from './parser/doc-comment';
+import { buildBuiltinHoverContent, buildUserFunctionHoverContent } from './parser/hover-markdown';
+import { buildUserFunctionHoverLabel } from './parser/hover-label';
+import { FunctionDeclaration } from './parser/statements';
 import {
   findProjects, getProjectFiles, iterateProject, ParsedDocumentsMap, Project, ProjectDocument, ProjectDocumentNode,
 } from './projects';
@@ -670,31 +673,13 @@ connection.onCompletion((params: TextDocumentPositionParams): CompletionItem[] =
     });
 });
 
-function toDocumentationMarkdown(name: string, info: BuiltinFunctionInfo) : string {
-  if (!info.sig) {
-    return '';
-  }
-
-  return `## ${name}
-
-\`${info.sig}\`
-
-${info.desc}
-
-### Params:
-${info.params?.map(p => ` - ${p}`).join('\n')}`;
-}
-
 connection.onCompletionResolve((item: CompletionItem) => {
   const name = item.label;
 
   const info = Builtins[name];
   if (info) {
     item.detail = info.sig;
-    item.documentation = {
-      kind: 'markdown',
-      value: toDocumentationMarkdown(name, info),
-    };
+    item.documentation = buildBuiltinHoverContent(name, info);
     if (info.deprecated) {
       item.tags = [ CompletionItemTag.Deprecated ];
     }
@@ -761,23 +746,34 @@ connection.onHover((params: HoverParams) => {
   if (!textOnLine) {
     return undefined;
   }
+
+  // Only show hover if the character at the position is part of an identifier
+  // This prevents showing hover when hovering over parentheses, commas, etc.
+  const charAtPosition = textOnLine[params.position.character];
+  if (charAtPosition === undefined || !isIdentifierPart(charAtPosition.charCodeAt(0))) {
+    return undefined;
+  }
+
   const identifier = identifierAtPosition(params.position.character, textOnLine);
 
   const info = Builtins[identifier];
   if (info) {
+    // For builtin functions, use enhanced hover with signature and documentation
     return {
-      contents: toDocumentationMarkdown(identifier, info),
+      contents: buildBuiltinHoverContent(identifier, info),
     };
   }
 
   // Check for user-defined functions with doc comments
   const defUs = getDefinitionsUsagesForPosition(params);
   if (defUs && defUs.docComment) {
+    // Get the function declaration to build proper signature
+    const doc = defUs.docComment;
+    const isMethod = defUs.isMethod || false;
+    const methodOwner = defUs.methodOwner;
+
     return {
-      contents: {
-        kind: 'markdown',
-        value: defUs.docComment,
-      },
+      contents: buildUserFunctionHoverContent(identifier, doc, isMethod, methodOwner),
     };
   }
 });
@@ -816,7 +812,7 @@ connection.onSignatureHelp((params: SignatureHelpParams) => {
     label: info.sig,
     documentation: {
       kind: 'markdown',
-      value: toDocumentationMarkdown(identifier, info),
+      value: buildBuiltinHoverContent(identifier, info).value,
     },
     activeParameter: numCommas,
     parameters: info.params.map(p => {

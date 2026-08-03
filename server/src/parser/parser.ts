@@ -4,6 +4,7 @@ import * as errors from './errors';
 import { errMessages, raiseErrForToken } from './errors';
 import {
   CallExpression,
+  Comment_,
   Expression,
   Identifier,
   Literal,
@@ -90,6 +91,10 @@ export default class Parser {
   dontAddGlobalSymbols: boolean;
 
   includes: Include[] = [];
+
+  // Track the index of the last comment that was attached to a node
+  // This allows us to find leading comments for function declarations
+  lastCommentIndex = 0;
 
   // eslint-disable-next-line @typescript-eslint/ban-types
   constructor(filename: ResolvedFile, input: string, options: ParserOptions = {}) {
@@ -431,8 +436,10 @@ export default class Parser {
       case 'if':       this.lexerNext(); return this.parseIfStatement(flowContext);
       case 'return':   this.lexerNext(); return this.parseReturnStatement(flowContext);
       case 'function': this.lexerNext();
+        // Capture comment index before parsing function name, so we can attach leading comments
+        const funcCommentStartIndex = this.lastCommentIndex;
         const name = this.parseFunctionName();
-        return this.parseFunctionDeclaration(name, false);
+        return this.parseFunctionDeclaration(name, false, funcCommentStartIndex);
       case 'while':    this.lexerNext(); return this.parseWhileStatement(flowContext);
       case 'for':      this.lexerNext(); return this.parseForStatement(flowContext);
       case 'repeat':   this.lexerNext(); return this.parseRepeatStatement(flowContext);
@@ -824,6 +831,8 @@ export default class Parser {
       return this.finishNode(AST.localStatement(variables, operator, init));
     }
     if (this.lexer.consume('function')) {
+      // Capture comment index before parsing local function
+      const funcCommentStartIndex = this.lastCommentIndex;
       name = this.parseIdentifier();
       flowContext.addLocal(name.name, declToken);
 
@@ -833,7 +842,7 @@ export default class Parser {
       }
 
       // MemberExpressions are not allowed in local statements.
-      return this.parseFunctionDeclaration(name, true);
+      return this.parseFunctionDeclaration(name, true, funcCommentStartIndex);
     } else {
       errors.raiseUnexpectedToken('<name>', this.token);
     }
@@ -1008,7 +1017,10 @@ export default class Parser {
   //     funcdecl ::= '(' [parlist] ')' block 'end'
   //     parlist ::= Name {',' Name} | [',' '...'] | '...'
 
-  parseFunctionDeclaration(name: Identifier | MemberExpression | null, isLocal: boolean): FunctionDeclaration {
+  parseFunctionDeclaration(name: Identifier | MemberExpression | null, isLocal: boolean, commentStartIndex?: number): FunctionDeclaration {
+    // Use provided commentStartIndex or fall back to lastCommentIndex
+    const startIndex = commentStartIndex !== undefined ? commentStartIndex : this.lastCommentIndex;
+
     const flowContext = new FlowContext();
     flowContext.pushScope();
 
@@ -1053,13 +1065,29 @@ export default class Parser {
       }
     }
 
+    // Capture comment index before parsing the function body
+    // This marks the end of leading comments (comments before the function body)
+    const bodyCommentStartIndex = this.lexer.comments.length;
+
     const body = this.parseBlock(flowContext);
     flowContext.popScope();
     this.lexer.expect('end');
     this.destroyScope();
 
     isLocal = isLocal || false;
-    return this.finishNode(AST.functionStatement(name, parameters, isLocal, body));
+    const funcDecl = this.finishNode(AST.functionStatement(name, parameters, isLocal, body));
+
+    // Attach leading comments to the function declaration
+    // Leading comments are those between startIndex (before function) and bodyCommentStartIndex (before body)
+    if (startIndex !== undefined && bodyCommentStartIndex > startIndex) {
+      funcDecl.comments = this.lexer.comments.slice(startIndex, bodyCommentStartIndex);
+      // Update lastCommentIndex to bodyCommentStartIndex so subsequent nodes
+      // can pick up comments that come after this function declaration
+      // (but not comments inside the function body which were added during body parsing)
+      this.lastCommentIndex = bodyCommentStartIndex;
+    }
+
+    return funcDecl;
   }
 
   // Parse the name as identifiers and member expressions.
@@ -1097,7 +1125,10 @@ export default class Parser {
   //
   //     fieldsep ::= ',' | ';'
 
-  parseTableConstructor(flowContext: FlowContext): TableConstructorExpression {
+  parseTableConstructor(flowContext: FlowContext, tableStartLine?: number): TableConstructorExpression {
+    // Use provided tableStartLine or fall back to current token
+    const startLine = tableStartLine !== undefined ? tableStartLine : this.token.bounds?.start.line;
+
     const fields = [];
     let key, value;
 
@@ -1133,7 +1164,45 @@ export default class Parser {
       break;
     }
     this.lexer.expect('}');
-    return this.finishNode(AST.tableConstructorExpression(fields));
+    const tableConstructor = this.finishNode(AST.tableConstructorExpression(fields));
+
+    // Attach leading comments to the table constructor
+    // Find comments that are directly before the table constructor (no blank lines)
+    if (startLine !== undefined && this.lexer.comments.length > 0) {
+      const leadingComments: Comment_[] = [];
+      // Iterate backwards through comments to find contiguous block before table
+      for (let i = this.lexer.comments.length - 1; i >= 0; i--) {
+        const comment = this.lexer.comments[i];
+        const commentEndLine = comment.loc?.end.line;
+        if (commentEndLine !== undefined && commentEndLine < startLine) {
+          // Comment ends before table starts
+          if (commentEndLine === startLine - 1) {
+            // Directly before table - add it
+            leadingComments.unshift(comment);
+          } else if (leadingComments.length > 0) {
+            // Check if this comment is directly before the last added comment (contiguous)
+            const lastAddedComment = leadingComments[0];
+            const lastAddedStartLine = lastAddedComment.loc?.start.line;
+            if (lastAddedStartLine !== undefined && commentEndLine === lastAddedStartLine - 1) {
+              // Contiguous with previous comment - add it
+              leadingComments.unshift(comment);
+            } else {
+              // Gap (blank line) - stop
+              break;
+            }
+          } else {
+            // Not directly before table and no comments added yet - skip
+          }
+        } else {
+          // Comment is on or after table start - not a leading comment
+        }
+      }
+      if (leadingComments.length > 0) {
+        tableConstructor.comments = leadingComments;
+      }
+    }
+
+    return tableConstructor;
   }
 
   // Expression parser
@@ -1335,7 +1404,9 @@ export default class Parser {
       case '{':
         this.markLocation();
         this.lexerNext();
-        const table = this.parseTableConstructor(flowContext);
+        // Capture the start line of the table constructor (the '{' token)
+        const tableStartLine = this.previousToken.bounds?.start.line;
+        const table = this.parseTableConstructor(flowContext, tableStartLine);
         return this.finishNode(AST.tableCallExpression(base, table));
       }
     } else if (TokenType.StringLiteral === this.token.type) {
@@ -1366,12 +1437,17 @@ export default class Parser {
       return this.finishNode(AST.literal(type, value, raw));
     } else if (type === TokenType.Keyword && 'function' === value) {
       this.pushLocation(marker);
+      // Capture comment index before parsing anonymous function
+      const funcCommentStartIndex = this.lastCommentIndex;
       this.lexerNext();
       this.createScope();
-      return this.parseFunctionDeclaration(null, false);
+      return this.parseFunctionDeclaration(null, false, funcCommentStartIndex);
     } else if (this.lexer.consume('{')) {
       this.pushLocation(marker);
-      return this.parseTableConstructor(flowContext);
+      // Capture the start line of the table constructor (the '{' token)
+      // We need to pass this to parseTableConstructor so it can find leading comments
+      const tableStartLine = this.previousToken.bounds?.start.line;
+      return this.parseTableConstructor(flowContext, tableStartLine);
     }
 
     return null;
