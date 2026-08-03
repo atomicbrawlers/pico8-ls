@@ -137,9 +137,11 @@
 		"esbuild": "^0.14.14",
 		"eslint": "^7.26.0",
 		"mocha": "^9.2.0",
-		"typescript": "^4.4.3"
+		"typescript": "^4.4.3",
+		"vsce": "^2.15.0"
 	},
 	"allowScripts": {
-		"esbuild@0.14.14": true
+		"esbuild@0.14.14": true,
+		"keytar@7.9.0": true
 	}
 }
