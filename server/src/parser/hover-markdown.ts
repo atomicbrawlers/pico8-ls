@@ -1,6 +1,6 @@
 import { MarkupContent, MarkupKind } from 'vscode-languageserver-types';
 import { HoverLabel, HoverTokenTypes } from './hover-label';
-import { ParsedDocComment } from './doc-comment';
+import { ParsedDocComment, FieldDoc } from './doc-comment';
 
 /**
  * Represents a markdown content with embedded semantic token information
@@ -394,3 +394,85 @@ export const HoverSemanticTokenLegend = {
     'async',
   ],
 };
+
+/**
+ * Builds hover content for a table/class.
+ */
+export function buildTableHoverContent(
+  tableName: string,
+  doc: ParsedDocComment
+): MarkupContent {
+  const parts: string[] = [];
+
+  // Table signature
+  parts.push(`\`\`\`lua\n${tableName}`);
+  if (doc.class) {
+    parts.push(` -- ${doc.class}`);
+  }
+  parts.push('\n```');
+
+  // Description
+  if (doc.description) {
+    parts.push(`\n${doc.description}`);
+  }
+
+  // Class
+  if (doc.class) {
+    parts.push(`\n**Class:** \`${doc.class}\``);
+  }
+
+  // Type
+  if (doc.type) {
+    parts.push(`\n**Type:** \`${doc.type}\``);
+  }
+
+  // Fields
+  if (doc.fields.length > 0) {
+    parts.push('\n### Fields');
+    for (const field of doc.fields) {
+      let fieldLine = `- \`${field.name}\``;
+      if (field.type) {
+        fieldLine += `: *${field.type}*`;
+      }
+      if (field.description) {
+        fieldLine += ` — ${field.description}`;
+      }
+      parts.push(fieldLine);
+    }
+  }
+
+  return createHoverMarkupContent(parts.join('\n'));
+}
+
+/**
+ * Builds hover content for a table field.
+ */
+export function buildFieldHoverContent(
+  fieldName: string,
+  field: FieldDoc,
+  tableName: string
+): MarkupContent {
+  const parts: string[] = [];
+
+  // Field signature
+  parts.push(`\`\`\`lua\n${tableName}.${fieldName}`);
+  if (field.type) {
+    parts.push(`: ${field.type}`);
+  }
+  parts.push('\n```');
+
+  // Description
+  if (field.description) {
+    parts.push(`\n${field.description}`);
+  }
+
+  // Type
+  if (field.type) {
+    parts.push(`\n**Type:** \`${field.type}\``);
+  }
+
+  // Owner table
+  parts.push(`\n**Owner:** \`${tableName}\``);
+
+  return createHoverMarkupContent(parts.join('\n'));
+}

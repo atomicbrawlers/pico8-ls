@@ -1,10 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import * as assert from 'assert';
 import { parse, getTestFileContents } from './test-utils';
-import { getFunctionDocComment, getFunctionDocCommentString, parseDocComment } from '../doc-comment';
-import { buildBuiltinHoverContent, buildUserFunctionHoverContent } from '../hover-markdown';
-import { ParsedDocComment } from '../doc-comment';
+import { getFunctionDocComment, getFunctionDocCommentString, parseDocComment, getDocComment } from '../doc-comment';
+import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent } from '../hover-markdown';
+import { ParsedDocComment, FieldDoc } from '../doc-comment';
 import { isFunctionDeclaration } from '../statements';
+import { TableConstructorExpression } from '../expressions';
+import { memberExpressionAtPosition, identifierAtPosition, MemberExpressionResult } from '../hover-utils';
 
 describe('Hover Integration Tests', () => {
   it('should parse hover-test.lua and extract doc comments via parseDocComment', () => {
@@ -196,5 +198,147 @@ describe('Hover Integration Tests', () => {
     assert.ok(result.includes('**Returns:**'));
     assert.ok(result.includes('`number` The calculated area'));
     assert.ok(result.includes('**@deprecated**'));
+  });
+
+  it('should build hover content for table field', () => {
+    const field: FieldDoc = {
+      name: 'health',
+      type: 'number',
+      description: 'Current health points',
+    };
+
+    const hover = buildFieldHoverContent('health', field, 'player');
+    
+    assert.strictEqual(hover.kind, 'markdown');
+    assert.ok(hover.value.includes('```lua'));
+    assert.ok(hover.value.includes('player.health'));
+    assert.ok(hover.value.includes(': number'));
+    assert.ok(hover.value.includes('Current health points'));
+    assert.ok(hover.value.includes('**Type:** `number`'));
+    assert.ok(hover.value.includes('**Owner:** `player`'));
+  });
+
+  it('should parse field-hover-test.lua and extract field doc comments', () => {
+    const content = getTestFileContents('field-hover-test.lua');
+    const result = parse(content);
+    
+    // Check that we have no parse errors
+    assert.deepStrictEqual(result.errors, []);
+    
+    // Find the player table constructor
+    const playerTable = result.block.body.find((node: any) => 
+      node.type === 'AssignmentStatement' && 
+      node.variables[0] && 
+      node.variables[0].type === 'Identifier' && 
+      node.variables[0].name === 'player'
+    ) as any;
+    
+    assert.ok(playerTable);
+    assert.ok(playerTable.init);
+    assert.strictEqual(playerTable.init[0].type, 'TableConstructorExpression');
+    
+    // Check that the table has comments with field documentation
+    assert.ok(playerTable.init[0].comments);
+    assert.ok(playerTable.init[0].comments.length > 0);
+    
+    // Parse the doc comment from the table
+    const docComment = getDocComment(playerTable.init[0]);
+    assert.ok(docComment);
+    assert.strictEqual(docComment.class, 'Player');
+    assert.strictEqual(docComment.fields.length, 5);
+    
+    // Check specific fields
+    const healthField = docComment.fields.find((f: FieldDoc) => f.name === 'health');
+    assert.ok(healthField);
+    assert.strictEqual(healthField.type, 'number');
+    assert.strictEqual(healthField.description, 'Current health points');
+    
+    const maxHealthField = docComment.fields.find((f: FieldDoc) => f.name === 'max_health');
+    assert.ok(maxHealthField);
+    assert.strictEqual(maxHealthField.type, 'number');
+    assert.strictEqual(maxHealthField.description, 'Maximum health points');
+  });
+
+  it('should build hover content for table/class', () => {
+    const parsedDoc: ParsedDocComment = {
+      description: 'Player class with documented fields',
+      params: [],
+      returns: [],
+      fields: [
+        { name: 'x', type: 'number', description: 'X position' },
+        { name: 'y', type: 'number', description: 'Y position' },
+        { name: 'health', type: 'number', description: 'Current health points' },
+      ],
+      class: 'Player',
+      type: 'table',
+    };
+
+    const hover = buildTableHoverContent('player', parsedDoc);
+    
+    assert.strictEqual(hover.kind, 'markdown');
+    assert.ok(hover.value.includes('```lua'));
+    assert.ok(hover.value.includes('player'));
+    assert.ok(hover.value.includes('-- Player'));
+    assert.ok(hover.value.includes('Player class with documented fields'));
+    assert.ok(hover.value.includes('**Class:** `Player`'));
+    assert.ok(hover.value.includes('**Type:** `table`'));
+    assert.ok(hover.value.includes('### Fields'));
+    assert.ok(hover.value.includes('`x`: *number* — X position'));
+    assert.ok(hover.value.includes('`y`: *number* — Y position'));
+    assert.ok(hover.value.includes('`health`: *number* — Current health points'));
+  });
+
+  it('should extract full member expression when cursor is on field name', () => {
+    const text = 'local h = player.health';
+    // Position at 'h' in 'health' (index 14)
+    const result = memberExpressionAtPosition(14, text);
+    assert.strictEqual(result.expression, 'player.health');
+    assert.strictEqual(result.start, 10);
+    assert.strictEqual(result.end, 23);
+  });
+
+  it('should extract full member expression when cursor is on base name', () => {
+    const text = 'local h = player.health';
+    // Position at 'p' in 'player' (index 10)
+    const result = memberExpressionAtPosition(10, text);
+    assert.strictEqual(result.expression, 'player.health');
+    assert.strictEqual(result.start, 10);
+    assert.strictEqual(result.end, 23);
+  });
+
+  it('should extract full member expression for nested member expressions', () => {
+    const text = 'local x = a.b.c.d';
+    // Position at 'c' (index 12)
+    const result = memberExpressionAtPosition(12, text);
+    assert.strictEqual(result.expression, 'a.b.c.d');
+    assert.strictEqual(result.start, 10);
+    assert.strictEqual(result.end, 17);
+  });
+
+  it('should extract full member expression for method syntax', () => {
+    const text = 'player:move(5)';
+    // Position at 'm' in 'move' (index 8)
+    const result = memberExpressionAtPosition(8, text);
+    assert.strictEqual(result.expression, 'player:move');
+    assert.strictEqual(result.start, 0);
+    assert.strictEqual(result.end, 11);
+  });
+
+  it('should extract full member expression for method syntax when cursor on base', () => {
+    const text = 'player:move(5)';
+    // Position at 'p' in 'player' (index 0)
+    const result = memberExpressionAtPosition(0, text);
+    assert.strictEqual(result.expression, 'player:move');
+    assert.strictEqual(result.start, 0);
+    assert.strictEqual(result.end, 11);
+  });
+
+  it('should return simple identifier when no member expression', () => {
+    const text = 'local x = health';
+    // Position at 'h' in 'health' (index 10)
+    const result = memberExpressionAtPosition(10, text);
+    assert.strictEqual(result.expression, 'health');
+    assert.strictEqual(result.start, 10);
+    assert.strictEqual(result.end, 16);
   });
 });

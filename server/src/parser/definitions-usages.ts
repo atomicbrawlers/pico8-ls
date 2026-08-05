@@ -576,7 +576,15 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
   private defsForSimpleAssignment(variable: Identifier, statement: AssignmentStatement | LocalStatement) {
     const name = variable.name;
     if (statement.type === 'LocalStatement' || !this.isSymbolDefined(name)) {
-      this.addDefinition(name, variable.loc!, statement.type === 'LocalStatement' ? undefined : this.globalScope());
+      // Check if the init value is a TableConstructorExpression with doc comments
+      let docComment: ParsedDocComment | undefined;
+      if (statement.init && statement.init.length > 0) {
+        const initValue = statement.init[0];
+        if (initValue.type === 'TableConstructorExpression' && initValue.comments && initValue.comments.length > 0) {
+          docComment = getDocComment(initValue);
+        }
+      }
+      this.addDefinition(name, variable.loc!, statement.type === 'LocalStatement' ? undefined : this.globalScope(), docComment);
     } else {
       this.addUsage(name, variable.loc!);
     }

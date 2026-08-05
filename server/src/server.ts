@@ -15,11 +15,12 @@ import {
 import { isParseError, ParseError, Warning } from './parser/errors';
 import { Builtins, BuiltinFunctionInfo } from './parser/builtins';
 import { isIdentifierPart } from './parser/lexer';
+import { identifierAtPosition, memberExpressionAtPosition, MemberExpressionResult } from './parser/hover-utils';
 import ResolvedFile, { FileResolver, pathToFileURL } from './parser/file-resolver';
 import { Include } from './parser/statements';
 import Formatter, { FormatterOptions } from './parser/formatter';
 import { getFunctionDocComment, ParsedDocComment } from './parser/doc-comment';
-import { buildBuiltinHoverContent, buildUserFunctionHoverContent } from './parser/hover-markdown';
+import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent } from './parser/hover-markdown';
 import { buildUserFunctionHoverLabel } from './parser/hover-label';
 import { FunctionDeclaration } from './parser/statements';
 import {
@@ -708,27 +709,6 @@ function completionFilterForPosition(position: number, text: string) {
   };
 }
 
-function identifierAtPosition(position: number, text: string) {
-  let i;
-  for (i = position; i >= 0; i--) {
-    if (!isIdentifierPart(text.charCodeAt(i))) {
-      i++;
-      break;
-    }
-  }
-  const begin = i;
-
-  for (i = position; i < text.length; i++) {
-    if (!isIdentifierPart(text.charCodeAt(i))) {
-      break;
-    }
-
-  }
-  const end = i;
-
-  return text.substring(begin, end);
-}
-
 function getTextOnLine(textDocumentUri: string, position: Position): string | undefined {
   const text = documentTextCache.get(textDocumentUri);
   if (!text) {
@@ -754,6 +734,11 @@ connection.onHover((params: HoverParams) => {
     return undefined;
   }
 
+  // First, try to get the full member expression (e.g., "player.health")
+  const memberExprResult: MemberExpressionResult = memberExpressionAtPosition(params.position.character, textOnLine);
+  const memberExpr = memberExprResult.expression;
+  
+  // Also get the simple identifier for fallback
   const identifier = identifierAtPosition(params.position.character, textOnLine);
 
   const info = Builtins[identifier];
@@ -775,6 +760,98 @@ connection.onHover((params: HoverParams) => {
     return {
       contents: buildUserFunctionHoverContent(identifier, doc, isMethod, methodOwner),
     };
+  }
+
+  // If we have a member expression (e.g., "player.health"), try to find
+  // the base table's doc comment and look for field documentation
+  if (memberExpr && memberExpr !== identifier) {
+    // Extract the base name (e.g., "player" from "player.health")
+    const parts = memberExpr.split(/[.:]/);
+    const baseName = parts[0];
+    const fieldName = parts.pop();
+    
+    if (baseName && fieldName) {
+      // Look up the base table's definition in the global scope
+      const scopes = documentScopes.get(params.textDocument.uri);
+      let baseDefUs: DefinitionsUsages | undefined;
+      
+      if (scopes) {
+        // The global scope is the root scope (type 'Global')
+        let globalScope: DefUsageScope | undefined = scopes;
+        while (globalScope && globalScope.type !== 'Global') {
+          globalScope = globalScope.parent;
+        }
+        
+        if (globalScope) {
+          baseDefUs = globalScope.get(baseName);
+        }
+      }
+      
+      if (baseDefUs && baseDefUs.docComment) {
+        // If hovering over the field name, show field documentation
+        if (identifier === fieldName) {
+          const field = baseDefUs.docComment.fields.find(f => f.name === fieldName);
+          if (field) {
+            // Build hover content for the field
+            const fieldMarkdown = buildFieldHoverContent(fieldName, field, baseName);
+            return {
+              contents: fieldMarkdown,
+            };
+          }
+        }
+        // If hovering over the base name, show table documentation
+        else if (identifier === baseName) {
+          // Build hover content for the table (show class and fields)
+          const tableMarkdown = buildTableHoverContent(baseName, baseDefUs.docComment);
+          return {
+            contents: tableMarkdown,
+          };
+        }
+      }
+    }
+  }
+  
+  // If no member expression on the same line, check if we're inside a table constructor scope
+  // (e.g., hovering over "health" inside "player = { health = 100 }")
+  const scopes = documentScopes.get(params.textDocument.uri);
+  if (scopes) {
+    // Find the scope that contains the current position
+    const codeLocation = {
+      filename: ResolvedFile.fromFileURL(params.textDocument.uri),
+      line: params.position.line + 1, // Convert to 1-indexed
+      column: params.position.character,
+      index: 0 // Not used for scope lookup
+    };
+    
+    const containingScope = scopes.lookupScopeFor(codeLocation);
+    
+    // Walk up the scope tree to find a Table scope with a docComment
+    let currentScope: DefUsageScope | undefined = containingScope;
+    while (currentScope) {
+      if (currentScope.type === 'Table' && currentScope.name) {
+        // Found a table scope - look up its definition in the global scope
+        let globalScope: DefUsageScope | undefined = scopes;
+        while (globalScope && globalScope.type !== 'Global') {
+          globalScope = globalScope.parent;
+        }
+        
+        if (globalScope) {
+          const tableDefUs = globalScope.get(currentScope.name);
+          if (tableDefUs && tableDefUs.docComment && tableDefUs.docComment.fields.length > 0) {
+            // Check if the identifier matches a field in this table
+            const field = tableDefUs.docComment.fields.find(f => f.name === identifier);
+            if (field) {
+              const fieldMarkdown = buildFieldHoverContent(identifier, field, currentScope.name);
+              return {
+                contents: fieldMarkdown,
+              };
+            }
+          }
+        }
+        break; // Only check the innermost table scope
+      }
+      currentScope = currentScope.parent;
+    }
   }
 });
 
