@@ -242,9 +242,6 @@ export function buildUserFunctionHoverContent(
   if (isTableConstructor) {
     // Table constructor signature
     signatureMd += `${displayName} = {`;
-    if (parsedDoc.class) {
-      signatureMd += ` -- ${parsedDoc.class}`;
-    }
     signatureMd += '\n';
     for (const field of parsedDoc.fields) {
       signatureMd += `  ${field.name}`;
@@ -405,11 +402,7 @@ export function buildTableHoverContent(
   const parts: string[] = [];
 
   // Table signature
-  parts.push(`\`\`\`lua\n${tableName}`);
-  if (doc.class) {
-    parts.push(` -- ${doc.class}`);
-  }
-  parts.push('\n```');
+  parts.push('```lua\n' + tableName + '\n```');
 
   // Description
   if (doc.description) {

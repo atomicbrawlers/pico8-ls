@@ -278,7 +278,7 @@ describe('Hover Integration Tests', () => {
     assert.strictEqual(hover.kind, 'markdown');
     assert.ok(hover.value.includes('```lua'));
     assert.ok(hover.value.includes('player'));
-    assert.ok(hover.value.includes('-- Player'));
+
     assert.ok(hover.value.includes('Player class with documented fields'));
     assert.ok(hover.value.includes('**Class:** `Player`'));
     assert.ok(hover.value.includes('**Type:** `table`'));

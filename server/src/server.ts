@@ -20,7 +20,7 @@ import ResolvedFile, { FileResolver, pathToFileURL } from './parser/file-resolve
 import { Include } from './parser/statements';
 import Formatter, { FormatterOptions } from './parser/formatter';
 import { getFunctionDocComment, ParsedDocComment } from './parser/doc-comment';
-import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent } from './parser/hover-markdown';
+import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent, hoverLabelToMarkdownWithTokens, createHoverMarkupContent, combineHoverContent } from './parser/hover-markdown';
 import { buildUserFunctionHoverLabel } from './parser/hover-label';
 import { FunctionDeclaration } from './parser/statements';
 import {
@@ -757,8 +757,36 @@ connection.onHover((params: HoverParams) => {
     const isMethod = defUs.isMethod || false;
     const methodOwner = defUs.methodOwner;
 
+    // If the doc comment has explicit @param or @return annotations, use them
+    // Otherwise fall back to AST node for parameter names but keep the description
+    // Exception: table constructors (with @field annotations) should still use the doc comment
+    const hasExplicitParams = doc.params.length > 0;
+    const hasExplicitReturns = doc.returns.length > 0;
+    const isTableConstructor = doc.fields.length > 0 && !hasExplicitParams && !hasExplicitReturns;
+
+    if (hasExplicitParams || hasExplicitReturns || isTableConstructor) {
+      return {
+        contents: buildUserFunctionHoverContent(identifier, doc, isMethod, methodOwner),
+      };
+    }
+    // Fall through to AST-based signature but include doc comment description
+  }
+
+  // Check for user-defined functions (with or without doc comments)
+  if (defUs && defUs.node) {
+    const isMethod = defUs.isMethod || false;
+    const methodOwner = defUs.methodOwner;
+    const label = buildUserFunctionHoverLabel(defUs.node);
+    let signatureMd = hoverLabelToMarkdownWithTokens(label).markdown;
+    
+    // If there's a doc comment without explicit params/returns, append its description
+    if (defUs.docComment && defUs.docComment.description) {
+      const descriptionMd = defUs.docComment.description;
+      signatureMd = combineHoverContent(signatureMd, descriptionMd);
+    }
+    
     return {
-      contents: buildUserFunctionHoverContent(identifier, doc, isMethod, methodOwner),
+      contents: createHoverMarkupContent(signatureMd),
     };
   }
 

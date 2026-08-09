@@ -21,6 +21,8 @@ export type DefinitionsUsages = {
   docComment?: ParsedDocComment,
   isMethod?: boolean,
   methodOwner?: string,
+  /** The FunctionDeclaration AST node, if this is a function */
+  node?: FunctionDeclaration,
 };
 
 function emptyDefinitionsUsages(symbolName: string): DefinitionsUsages {
@@ -400,7 +402,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
     return this.scopeStack[0];
   }
 
-  private addDefinition(symbolName: string, loc: Bounds, scopeOverride?: DefUsageScope, docComment?: ParsedDocComment, isMethod?: boolean, methodOwner?: string) {
+  private addDefinition(symbolName: string, loc: Bounds, scopeOverride?: DefUsageScope, docComment?: ParsedDocComment, isMethod?: boolean, methodOwner?: string, node?: FunctionDeclaration) {
     // Note that if we're outside any function block (scopeStack only has 1
     // element), a 'local' variable will still be global
     const scopeToAddTo = scopeOverride || this.topScope();
@@ -419,6 +421,9 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       if (methodOwner !== undefined) {
         defUs.methodOwner = methodOwner;
       }
+      if (node) {
+        defUs.node = node;
+      }
     } else {
       // Definition/usages lists don't already exist. Create them and add to scope.
       defUs = {
@@ -428,6 +433,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
         docComment,
         isMethod,
         methodOwner,
+        node,
       };
       scopeToAddTo.set(symbolName, defUs);
     }
@@ -525,7 +531,7 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       //   }
       //
       // then a call to init() will know it can go to either one.
-      this.addDefinition(name, loc!, this.globalScope(), docComment, !!self, self);
+      this.addDefinition(name, loc!, this.globalScope(), docComment, !!self, self, node);
     }
 
     // Set name to undefined? TODO make sure this is what we want
