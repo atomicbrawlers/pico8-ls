@@ -469,3 +469,40 @@ export function buildFieldHoverContent(
 
   return createHoverMarkupContent(parts.join('\n'));
 }
+
+/**
+ * Builds hover content for a function parameter.
+ */
+export function buildParameterHoverContent(
+  paramName: string,
+  paramType: string,
+  functionName: string,
+  description?: string,
+  paramTypeDoc?: ParsedDocComment  // For showing fields if it's a class/alias
+): MarkupContent {
+  const parts: string[] = [];
+  
+  // Signature
+  parts.push(`\`\`\`lua\n${paramName}: ${paramType}\n\`\`\``);
+  
+  // Context
+  parts.push(`\n**Parameter of:** \`${functionName}\``);
+  
+  // Description from @param
+  if (description) {
+    parts.push(`\n${description}`);
+  }
+  
+  // If the parameter type is a documented class/alias, show its fields
+  if (paramTypeDoc && paramTypeDoc.fields.length > 0) {
+    parts.push('\n### Fields (from type)');
+    for (const field of paramTypeDoc.fields) {
+      let fieldLine = `- \`${field.name}\``;
+      if (field.type) fieldLine += `: *${field.type}*`;
+      if (field.description) fieldLine += ` — ${field.description}`;
+      parts.push(fieldLine);
+    }
+  }
+  
+  return createHoverMarkupContent(parts.join('\n'));
+}

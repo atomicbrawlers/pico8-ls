@@ -20,7 +20,7 @@ import ResolvedFile, { FileResolver, pathToFileURL } from './parser/file-resolve
 import { Include } from './parser/statements';
 import Formatter, { FormatterOptions } from './parser/formatter';
 import { getFunctionDocComment, ParsedDocComment } from './parser/doc-comment';
-import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent, hoverLabelToMarkdownWithTokens, createHoverMarkupContent, combineHoverContent } from './parser/hover-markdown';
+import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent, hoverLabelToMarkdownWithTokens, createHoverMarkupContent, combineHoverContent, buildParameterHoverContent } from './parser/hover-markdown';
 import { buildUserFunctionHoverLabel } from './parser/hover-label';
 import { FunctionDeclaration } from './parser/statements';
 import {
@@ -28,6 +28,7 @@ import {
 } from './projects';
 import { Comment_ } from './parser/expressions';
 import { FoldingRangeVisitor } from './parser/folding-range-visitor';
+import { typeRegistry } from './parser/definitions-usages';
 import * as url from 'url';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -842,6 +843,8 @@ connection.onHover((params: HoverParams) => {
   // If no member expression on the same line, check if we're inside a table constructor scope
   // (e.g., hovering over "health" inside "player = { health = 100 }")
   const scopes = documentScopes.get(params.textDocument.uri);
+  let containingScope: DefUsageScope | undefined;
+  
   if (scopes) {
     // Find the scope that contains the current position
     const codeLocation = {
@@ -851,10 +854,31 @@ connection.onHover((params: HoverParams) => {
       index: 0 // Not used for scope lookup
     };
     
-    const containingScope = scopes.lookupScopeFor(codeLocation);
+    containingScope = scopes.lookupScopeFor(codeLocation);
+    
+    // Check if identifier is a parameter in any parent scope
+    let currentScope: DefUsageScope | undefined = containingScope;
+    while (currentScope) {
+      const defUs = currentScope.get(identifier);
+      if (defUs && defUs.isParameter) {
+        // Found a parameter! Build parameter hover
+        // Use typeRegistry at hover time in case the type was defined after the function
+        const typeDoc = defUs.paramType ? typeRegistry.get(defUs.paramType) : undefined || defUs.paramTypeDoc;
+        return {
+          contents: buildParameterHoverContent(
+            identifier,
+            defUs.paramType || 'any',
+            defUs.parameterOf || 'unknown',
+            defUs.paramDescription,  // Use paramDescription from @param annotation
+            typeDoc
+          ),
+        };
+      }
+      currentScope = currentScope.parent;
+    }
     
     // Walk up the scope tree to find a Table scope with a docComment
-    let currentScope: DefUsageScope | undefined = containingScope;
+    currentScope = containingScope;
     while (currentScope) {
       if (currentScope.type === 'Table' && currentScope.name) {
         // Found a table scope - look up its definition in the global scope
@@ -879,6 +903,47 @@ connection.onHover((params: HoverParams) => {
         break; // Only check the innermost table scope
       }
       currentScope = currentScope.parent;
+    }
+  }
+  
+  // Check for member expression field access on typed parameters
+  // (e.g., hovering on "pos.x" where pos is a parameter with type Vec2)
+  if (memberExpr && memberExpr !== identifier && containingScope) {
+    // Extract the base name (e.g., "pos" from "pos.x")
+    const parts = memberExpr.split(/[.:]/);
+    const baseName = parts[0];
+    const fieldName = parts.pop();
+    
+    if (baseName && fieldName) {
+      // Check if base is a typed parameter in any scope
+      let currentScope: DefUsageScope | undefined = containingScope;
+      while (currentScope) {
+        const baseDefUs = currentScope.get(baseName);
+        if (baseDefUs && baseDefUs.isParameter && baseDefUs.paramType) {
+          // Resolve the parameter's type for field documentation
+          // Use typeRegistry at hover time in case the type was defined after the function
+          const typeDoc = typeRegistry.get(baseDefUs.paramType) || baseDefUs.paramTypeDoc;
+          if (typeDoc) {
+            const field = typeDoc.fields.find(f => f.name === fieldName);
+            if (field) {
+              return {
+                contents: buildFieldHoverContent(fieldName, field, `${baseName}:${baseDefUs.paramType}`),
+              };
+            }
+          }
+          // Parameter has type but no field docs - show parameter type info
+          return {
+            contents: buildParameterHoverContent(
+              baseName,
+              baseDefUs.paramType,
+              baseDefUs.parameterOf || 'unknown',
+              baseDefUs.paramDescription,  // Use paramDescription from @param annotation
+              typeDoc
+            ),
+          };
+        }
+        currentScope = currentScope.parent;
+      }
     }
   }
 });

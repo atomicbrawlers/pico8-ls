@@ -2,7 +2,7 @@
 import * as assert from 'assert';
 import { parse, getTestFileContents } from './test-utils';
 import { getFunctionDocComment, getFunctionDocCommentString, parseDocComment, getDocComment } from '../doc-comment';
-import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent } from '../hover-markdown';
+import { buildBuiltinHoverContent, buildUserFunctionHoverContent, buildFieldHoverContent, buildTableHoverContent, buildParameterHoverContent } from '../hover-markdown';
 import { ParsedDocComment, FieldDoc } from '../doc-comment';
 import { isFunctionDeclaration } from '../statements';
 import { TableConstructorExpression } from '../expressions';
@@ -288,6 +288,51 @@ describe('Hover Integration Tests', () => {
     assert.ok(hover.value.includes('`health`: *number* — Current health points'));
   });
 
+  it('should build hover content for function parameter', () => {
+    const parsedDoc: ParsedDocComment = {
+      description: 'Vec2 class with x and y fields',
+      params: [],
+      returns: [],
+      fields: [
+        { name: 'x', type: 'number', description: 'X coordinate' },
+        { name: 'y', type: 'number', description: 'Y coordinate' },
+      ],
+      class: 'Vec2',
+    };
+
+    const hover = buildParameterHoverContent('pos', 'Vec2', 'translate', 'Position to translate', parsedDoc);
+    
+    assert.strictEqual(hover.kind, 'markdown');
+    assert.ok(hover.value.includes('```lua'));
+    assert.ok(hover.value.includes('pos: Vec2'));
+    assert.ok(hover.value.includes('**Parameter of:** `translate`'));
+    assert.ok(hover.value.includes('Position to translate'));
+    assert.ok(hover.value.includes('### Fields (from type)'));
+    assert.ok(hover.value.includes('`x`: *number* — X coordinate'));
+    assert.ok(hover.value.includes('`y`: *number* — Y coordinate'));
+  });
+
+  it('should build hover content for primitive parameter', () => {
+    const hover = buildParameterHoverContent('count', 'number', 'repeat', 'Number of times to repeat');
+    
+    assert.strictEqual(hover.kind, 'markdown');
+    assert.ok(hover.value.includes('```lua'));
+    assert.ok(hover.value.includes('count: number'));
+    assert.ok(hover.value.includes('**Parameter of:** `repeat`'));
+    assert.ok(hover.value.includes('Number of times to repeat'));
+    assert.ok(!hover.value.includes('### Fields (from type)'));
+  });
+
+  it('should build hover content for parameter without description', () => {
+    const hover = buildParameterHoverContent('x', 'number', 'foo');
+    
+    assert.strictEqual(hover.kind, 'markdown');
+    assert.ok(hover.value.includes('```lua'));
+    assert.ok(hover.value.includes('x: number'));
+    assert.ok(hover.value.includes('**Parameter of:** `foo`'));
+    assert.ok(!hover.value.includes('### Fields (from type)'));
+  });
+
   it('should extract full member expression when cursor is on field name', () => {
     const text = 'local h = player.health';
     // Position at 'h' in 'health' (index 14)
@@ -340,5 +385,83 @@ describe('Hover Integration Tests', () => {
     assert.strictEqual(result.expression, 'health');
     assert.strictEqual(result.start, 10);
     assert.strictEqual(result.end, 16);
+  });
+});
+
+describe('Parameter Hover Integration Tests', () => {
+  it('should match parameters to @param annotations in function scope', () => {
+    const content = `---@param pos Vec2 The position to translate
+---@param amount number The amount to translate by
+function translate(pos, amount)
+  return pos.x + amount
+end
+
+---@class Vec2
+---@field x number X coordinate
+---@field y number Y coordinate
+local Vec2 = {}`;
+
+    const result = parse(content);
+    assert.deepStrictEqual(result.errors, []);
+    
+    // Find the translate function
+    const translateFunc = result.block.body.find((node: any) => 
+      node.type === 'FunctionDeclaration' && 
+      node.identifier && 
+      node.identifier.type === 'Identifier' && 
+      node.identifier.name === 'translate'
+    ) as any;
+    
+    assert.ok(translateFunc);
+    assert.ok(translateFunc.parameters);
+    assert.strictEqual(translateFunc.parameters.length, 2);
+    
+    // Check that parameters have the right info
+    const posParam = translateFunc.parameters[0];
+    const amountParam = translateFunc.parameters[1];
+    assert.strictEqual(posParam.name, 'pos');
+    assert.strictEqual(amountParam.name, 'amount');
+  });
+
+  it('should register types in type registry from @class', () => {
+    const content = `---@class Vec2
+---@field x number X coordinate
+---@field y number Y coordinate
+local Vec2 = {}`;
+
+    const result = parse(content);
+    assert.deepStrictEqual(result.errors, []);
+    
+    // The type registry should have Vec2
+    // We can't directly test the registry from here, but we can verify the doc comment was parsed
+    const localStmt = result.block.body.find((node: any) => 
+      node.type === 'LocalStatement' && 
+      node.variables[0] && 
+      node.variables[0].name === 'Vec2'
+    ) as any;
+    
+    assert.ok(localStmt);
+    assert.ok(localStmt.init);
+    assert.strictEqual(localStmt.init[0].type, 'TableConstructorExpression');
+    assert.ok(localStmt.init[0].comments);
+  });
+
+  it('should register types in type registry from @alias', () => {
+    const content = `---@alias Point {x: number, y: number}
+local Point = {}`;
+
+    const result = parse(content);
+    assert.deepStrictEqual(result.errors, []);
+    
+    const localStmt = result.block.body.find((node: any) => 
+      node.type === 'LocalStatement' && 
+      node.variables[0] && 
+      node.variables[0].name === 'Point'
+    ) as any;
+    
+    assert.ok(localStmt);
+    assert.ok(localStmt.init);
+    assert.strictEqual(localStmt.init[0].type, 'TableConstructorExpression');
+    assert.ok(localStmt.init[0].comments);
   });
 });

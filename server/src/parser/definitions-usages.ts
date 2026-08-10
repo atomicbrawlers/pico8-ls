@@ -6,7 +6,7 @@ import { AssignmentStatement, Chunk, ForGenericStatement, ForNumericStatement, F
 import { Bounds, boundsEqual, boundsSize, CodeLocation } from './types';
 import { ASTVisitor, VisitableASTNode } from './visitor';
 import { BuiltinConstants, Builtins } from './builtins';
-import { getDocComment, getFunctionDocComment, ParsedDocComment } from './doc-comment';
+import { getDocComment, getFunctionDocComment, ParsedDocComment, ParamDoc } from './doc-comment';
 
 export type DefinitionsUsagesResult = {
   definitionsUsages: DefinitionsUsagesLookup,
@@ -23,10 +23,23 @@ export type DefinitionsUsages = {
   methodOwner?: string,
   /** The FunctionDeclaration AST node, if this is a function */
   node?: FunctionDeclaration,
+  /** Parameter type info from @param annotations (e.g., "Vec2", "number") */
+  paramType?: string;
+  /** Whether this symbol is a function parameter */
+  isParameter?: boolean;
+  /** The function this parameter belongs to */
+  parameterOf?: string;
+  /** For typed parameters: reference to the type's doc comment (class/alias) */
+  paramTypeDoc?: ParsedDocComment;
+  /** Description from @param annotation */
+  paramDescription?: string;
 };
 
+// Map of type name -> ParsedDocComment for @class, @alias, @type definitions
+export const typeRegistry = new Map<string, ParsedDocComment>();
+
 function emptyDefinitionsUsages(symbolName: string): DefinitionsUsages {
-  return { symbolName, definitions: [], usages: [], docComment: undefined };
+  return { symbolName, definitions: [], usages: [], docComment: undefined, isParameter: false };
 }
 
 export type DefinitionsUsagesWithLocation = {
@@ -534,8 +547,16 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
       this.addDefinition(name, loc!, this.globalScope(), docComment, !!self, self, node);
     }
 
+    // Create the function scope
+    const functionScope = new DefUsageScope(DefUsagesScopeType.Function, node.loc!, { self, name: name || undefined });
+
+    // Store the docComment and function name on the scope for later parameter matching
+    // (parameters are visited after this scope is pushed)
+    (functionScope as any)._pendingDocComment = docComment;
+    (functionScope as any)._pendingFunctionName = name;
+
     // Set name to undefined? TODO make sure this is what we want
-    return new DefUsageScope(DefUsagesScopeType.Function, node.loc!, { self, name: name || undefined });
+    return functionScope;
   }
 
   override visitIdentifier(node: Identifier): void {
@@ -543,6 +564,37 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
     // Special case: function parameter
     if (topNode?.type === 'FunctionDeclaration') {
       this.addDefinition(node.name, node.loc!, undefined);
+      
+      // Match parameter to @param annotation if available
+      const currentScope = this.topScope();
+      const pendingDocComment = (currentScope as any)._pendingDocComment;
+      const pendingFunctionName = (currentScope as any)._pendingFunctionName;
+      
+      // Always mark as parameter and set parameterOf, even without @param annotations
+      const paramDefUs = currentScope.get(node.name);
+      if (paramDefUs) {
+        paramDefUs.isParameter = true;
+        paramDefUs.parameterOf = pendingFunctionName || undefined;
+      }
+      
+      if (pendingDocComment && pendingDocComment.params.length > 0) {
+        const paramDocMap = new Map<string, ParamDoc>();
+        for (const param of pendingDocComment.params) {
+          paramDocMap.set(param.name, param);
+        }
+        
+        const paramDoc = paramDocMap.get(node.name);
+        if (paramDoc) {
+          if (paramDefUs) {
+            paramDefUs.paramType = paramDoc.type;
+            paramDefUs.paramDescription = paramDoc.description;
+            
+            if (paramDoc.type) {
+              paramDefUs.paramTypeDoc = typeRegistry.get(paramDoc.type);
+            }
+          }
+        }
+      }
       return;
     }
     // Special case: member expression. This is handled in visitMemberExpression
@@ -591,6 +643,16 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
         }
       }
       this.addDefinition(name, variable.loc!, statement.type === 'LocalStatement' ? undefined : this.globalScope(), docComment);
+      
+      // Register type in type registry if the init value has @alias or @type
+      if (docComment) {
+        if (docComment.alias) {
+          typeRegistry.set(docComment.alias, docComment);
+        }
+        if (docComment.type && !docComment.class && !docComment.alias) {
+          typeRegistry.set(docComment.type, docComment);
+        }
+      }
     } else {
       this.addUsage(name, variable.loc!);
     }
@@ -680,6 +742,17 @@ class DefinitionsUsagesFinder extends ASTVisitor<DefUsageScope> {
         const docComment = getDocComment(node);
         if (docComment && (docComment.description || docComment.fields.length > 0 || docComment.class || docComment.type)) {
           this.addDefinition(name, node.loc!, this.globalScope(), docComment);
+          
+          // Register type in type registry
+          if (docComment.class) {
+            typeRegistry.set(docComment.class, docComment);
+          }
+          if (docComment.alias) {
+            typeRegistry.set(docComment.alias, docComment);
+          }
+          if (docComment.type && !docComment.class && !docComment.alias) {
+            typeRegistry.set(docComment.type, docComment);
+          }
         }
       }
 
