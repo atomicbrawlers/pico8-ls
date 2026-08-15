@@ -268,10 +268,24 @@ export function buildUserFunctionHoverContent(
 
     signatureMd += ')';
 
-    // Add return type from parsedDoc.returns if available, or from parsedDoc.type
-    const returnType = parsedDoc.returns.length > 0 ? parsedDoc.returns[0].type : parsedDoc.type;
-    if (returnType) {
-      signatureMd += `: ${returnType}`;
+    // Add return types from parsedDoc.returns if available, or from parsedDoc.type
+    if (parsedDoc.returns.length > 0) {
+      const returnTypes = parsedDoc.returns
+        .filter(ret => ret.type)
+        .map(ret => ret.type!);
+      if (returnTypes.length > 0) {
+        // Heuristic: if any type appears more than once, it's a tuple (multiple return values)
+        // Otherwise it's a union (alternative return types)
+        const typeCounts = new Map<string, number>();
+        for (const t of returnTypes) {
+          typeCounts.set(t, (typeCounts.get(t) || 0) + 1);
+        }
+        const hasDuplicates = Array.from(typeCounts.values()).some(count => count > 1);
+        const separator = hasDuplicates ? ', ' : ' | ';
+        signatureMd += `: ${returnTypes.join(separator)}`;
+      }
+    } else if (parsedDoc.type) {
+      signatureMd += `: ${parsedDoc.type}`;
     }
   }
 

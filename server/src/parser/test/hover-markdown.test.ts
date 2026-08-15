@@ -231,6 +231,30 @@ describe('buildUserFunctionHoverContent', () => {
     assert.ok(!result.value.includes('### Parameters'));
     assert.ok(!result.value.includes('### Returns'));
   });
+
+  it('should handle function with multiple return types', () => {
+    const parsedDoc: ParsedDocComment = {
+      description: 'Function with multiple returns',
+      params: [],
+      returns: [
+        { type: 'number', description: 'First value' },
+        { type: 'number', description: 'Second value' },
+        { type: 'string', description: 'Status message' },
+      ],
+      fields: [],
+    };
+
+    const result = buildUserFunctionHoverContent('multiReturn', parsedDoc);
+    
+    assert.strictEqual(result.kind, MarkupKind.Markdown);
+    assert.ok(result.value.includes('```lua'));
+    assert.ok(result.value.includes('multiReturn(): number, number, string'));
+    assert.ok(result.value.includes('Function with multiple returns'));
+    assert.ok(result.value.includes('### Returns'));
+    assert.ok(result.value.includes('`number` First value'));
+    assert.ok(result.value.includes('`number` Second value'));
+    assert.ok(result.value.includes('`string` Status message'));
+  });
 });
 
 describe('HoverSemanticTokenLegend', () => {
