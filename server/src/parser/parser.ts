@@ -936,7 +936,13 @@ export default class Parser {
     while (this.lexer.consume(','));
 
     this.pushLocation(startMarker);
-    return this.finishNode(AST.assignmentStatement(targets as Variable[], operator, values));
+    const assignmentStatement = this.finishNode(AST.assignmentStatement(targets as Variable[], operator, values));
+
+    // Don't update lastCommentIndex here - the RHS (table constructor, function, etc.)
+    // already handles its own comment consumption and updates lastCommentIndex appropriately.
+    // Updating it here would consume comments that belong to subsequent nodes.
+
+    return assignmentStatement;
   }
 
   // Special PICO-8 print statement: ? expression '\n'
@@ -1125,9 +1131,11 @@ export default class Parser {
   //
   //     fieldsep ::= ',' | ';'
 
-  parseTableConstructor(flowContext: FlowContext, tableStartLine?: number): TableConstructorExpression {
+  parseTableConstructor(flowContext: FlowContext, tableStartLine?: number, commentStartIndex?: number): TableConstructorExpression {
     // Use provided tableStartLine or fall back to current token
     const startLine = tableStartLine !== undefined ? tableStartLine : this.token.bounds?.start.line;
+    // Use provided commentStartIndex or fall back to lastCommentIndex
+    const startIndex = commentStartIndex !== undefined ? commentStartIndex : this.lastCommentIndex;
 
     const fields = [];
     let key, value;
@@ -1168,10 +1176,13 @@ export default class Parser {
 
     // Attach leading comments to the table constructor
     // Find comments that are directly before the table constructor (no blank lines)
-    if (startLine !== undefined && this.lexer.comments.length > 0) {
+    // Start from startIndex (comments already consumed by previous nodes)
+    if (startLine !== undefined && this.lexer.comments.length > startIndex) {
       const leadingComments: Comment_[] = [];
+      let minConsumedIndex = this.lexer.comments.length; // Track lowest index consumed
       // Iterate backwards through comments to find contiguous block before table
-      for (let i = this.lexer.comments.length - 1; i >= 0; i--) {
+      // (same logic as before, but starting from startIndex)
+      for (let i = this.lexer.comments.length - 1; i >= startIndex; i--) {
         const comment = this.lexer.comments[i];
         const commentEndLine = comment.loc?.end.line;
         if (commentEndLine !== undefined && commentEndLine < startLine) {
@@ -1179,6 +1190,7 @@ export default class Parser {
           if (commentEndLine === startLine - 1) {
             // Directly before table - add it
             leadingComments.unshift(comment);
+            minConsumedIndex = i;
           } else if (leadingComments.length > 0) {
             // Check if this comment is directly before the last added comment (contiguous)
             const lastAddedComment = leadingComments[0];
@@ -1186,6 +1198,7 @@ export default class Parser {
             if (lastAddedStartLine !== undefined && commentEndLine === lastAddedStartLine - 1) {
               // Contiguous with previous comment - add it
               leadingComments.unshift(comment);
+              minConsumedIndex = i;
             } else {
               // Gap (blank line) - stop
               break;
@@ -1199,6 +1212,9 @@ export default class Parser {
       }
       if (leadingComments.length > 0) {
         tableConstructor.comments = leadingComments;
+        // Update lastCommentIndex to skip only the consumed comments
+        // minConsumedIndex is the lowest index we consumed, so next node should start at minConsumedIndex + leadingComments.length
+        this.lastCommentIndex = minConsumedIndex + leadingComments.length;
       }
     }
 
@@ -1406,7 +1422,9 @@ export default class Parser {
         this.lexerNext();
         // Capture the start line of the table constructor (the '{' token)
         const tableStartLine = this.previousToken.bounds?.start.line;
-        const table = this.parseTableConstructor(flowContext, tableStartLine);
+        // Capture comment index before parsing table constructor
+        const tableCommentStartIndex = this.lastCommentIndex;
+        const table = this.parseTableConstructor(flowContext, tableStartLine, tableCommentStartIndex);
         return this.finishNode(AST.tableCallExpression(base, table));
       }
     } else if (TokenType.StringLiteral === this.token.type) {
@@ -1447,7 +1465,9 @@ export default class Parser {
       // Capture the start line of the table constructor (the '{' token)
       // We need to pass this to parseTableConstructor so it can find leading comments
       const tableStartLine = this.previousToken.bounds?.start.line;
-      return this.parseTableConstructor(flowContext, tableStartLine);
+      // Capture comment index before parsing table constructor
+      const tableCommentStartIndex = this.lastCommentIndex;
+      return this.parseTableConstructor(flowContext, tableStartLine, tableCommentStartIndex);
     }
 
     return null;
