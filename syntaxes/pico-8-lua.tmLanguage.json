@@ -186,7 +186,13 @@
               "name": "punctuation.definition.comment.end.lua"
             }
           },
-          "name": "comment.block.lua"
+          "name": "comment.block.lua",
+          "patterns": [
+            {
+              "match": "@(param|return|field|type|class|alias|enum|see|deprecated)\\b",
+              "name": "storage.type.annotation.lua"
+            }
+          ]
         },
         {
           "begin": "--",
@@ -196,7 +202,13 @@
             }
           },
           "end": "\\n",
-          "name": "comment.line.double-dash.lua"
+          "name": "comment.line.double-dash.lua",
+          "patterns": [
+            {
+              "match": "@(param|return|field|type|class|alias|enum|see|deprecated)\\b",
+              "name": "storage.type.annotation.lua"
+            }
+          ]
         },
         {
           "begin": "//",

@@ -394,6 +394,7 @@ export const HoverSemanticTokenLegend = {
     'string',
     'number',
     'comment',
+    'annotation',
     'operator',
     'punctuation',
     'property',

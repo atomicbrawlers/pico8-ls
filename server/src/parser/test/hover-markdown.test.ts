@@ -267,6 +267,7 @@ describe('HoverSemanticTokenLegend', () => {
     assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('string'));
     assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('number'));
     assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('comment'));
+    assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('annotation'));
     assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('operator'));
     assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('punctuation'));
     assert.ok(HoverSemanticTokenLegend.tokenTypes.includes('property'));

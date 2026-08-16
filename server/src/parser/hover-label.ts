@@ -50,6 +50,7 @@ export const HoverTokenTypes = {
   comment: 'comment',
   variable: 'variable',
   property: 'property',
+  annotation: 'annotation',
 } as const;
 
 /**

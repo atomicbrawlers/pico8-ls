@@ -22,6 +22,7 @@ const tokenTypes: string[] = [
   'string',        // string literals
   'number',        // numeric literals
   'comment',       // comments
+  'annotation',    // doc comment annotations (@param, @return, etc.)
   'operator',      // operators (+, -, *, /, etc.)
   'punctuation',   // punctuation ((), {}, [], ,, ;, etc.)
   'property',      // object properties/table fields
@@ -37,6 +38,69 @@ const tokenModifiers: string[] = [
 ];
 
 export const legend = new SemanticTokensLegend(tokenTypes, tokenModifiers);
+
+/**
+ * Tokenizes a doc comment line, highlighting annotations like @param, @return, etc.
+ */
+function tokenizeDocComment(
+  line: string,
+  startIndex: number,
+  length: number,
+  lineNumber: number,
+  tokensBuilder: SemanticTokensBuilder
+): void {
+  let i = startIndex;
+
+  // Skip the initial -- or ---
+  if (line[i] === '-' && i + 1 < length && line[i + 1] === '-') {
+    i += 2;
+    if (i < length && line[i] === '-') {
+      i++; // Skip third dash for ---
+    }
+  }
+
+  // Skip whitespace after comment prefix
+  while (i < length && /\s/.test(line[i])) {
+    i++;
+  }
+
+  // Check for annotation (@param, @return, @field, @type, @class, @alias, @enum, @see, @deprecated)
+  const annotationMatch = /^@(\w+)/.exec(line.slice(i));
+  if (annotationMatch) {
+    const annotationName = annotationMatch[1];
+    const annotationLength = annotationMatch[0].length; // includes @
+
+    // Tokenize the @annotation as 'annotation' type
+    tokensBuilder.push(
+      new Range(new Position(lineNumber, i), new Position(lineNumber, i + annotationLength)),
+      'annotation',
+      [],
+    );
+
+    i += annotationLength;
+
+    // Skip whitespace after annotation
+    while (i < length && /\s/.test(line[i])) {
+      i++;
+    }
+
+    // The rest of the line is regular comment text
+    if (i < length) {
+      tokensBuilder.push(
+        new Range(new Position(lineNumber, i), new Position(lineNumber, length)),
+        'comment',
+        [],
+      );
+    }
+  } else {
+    // Not an annotation, treat as regular comment
+    tokensBuilder.push(
+      new Range(new Position(lineNumber, startIndex), new Position(lineNumber, length)),
+      'comment',
+      [],
+    );
+  }
+}
 
 /**
  * Simple Lua tokenizer for semantic tokens
@@ -77,11 +141,19 @@ function tokenizeLuaLine(line: string, lineNumber: number, tokensBuilder: Semant
 
     // Comments (-- or //)
     if (char === '-' && i + 1 < length && line[i + 1] === '-') {
-      tokensBuilder.push(
-        new Range(new Position(lineNumber, i), new Position(lineNumber, length)),
-        'comment',
-        [],
-      );
+      // Check if this is a doc comment (--- or --@)
+      const isDocComment = (i + 2 < length && line[i + 2] === '-') || (i + 2 < length && line[i + 2] === '@');
+      
+      if (isDocComment) {
+        // Tokenize the doc comment with annotation highlighting
+        tokenizeDocComment(line, i, length, lineNumber, tokensBuilder);
+      } else {
+        tokensBuilder.push(
+          new Range(new Position(lineNumber, i), new Position(lineNumber, length)),
+          'comment',
+          [],
+        );
+      }
       break;
     }
     if (char === '/' && i + 1 < length && line[i + 1] === '/') {
