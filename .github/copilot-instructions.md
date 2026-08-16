@@ -1,0 +1,5 @@
+- **Conciseness**: Give direct answers. Do not summarize what you just did.
+- **Anti-Repetition**: Never state the same fact, explanation, or code block twice in a single response or across consecutive turns.
+- **Code Changes Only**: When modifying files, output only the changed lines or a clean diff. Do not rewrite unchanged code.
+- **Chain of Thought**: Keep planning phases to a maximum of two sentences. Move to execution immediately.
+- **Loop Detection**: If you notice you are repeating the same fact, explanation, or code block, pause and either continue with a new action or though, or choose a different approach to proceed.
