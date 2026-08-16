@@ -63,8 +63,20 @@ describe('parseDocComment', () => {
     assert.strictEqual(result.description, 'This is a description\nAnother line');
   });
 
+  it('should parse simple description with two hyphens', () => {
+    const result = parseDocComment('-- This is a description\n-- Another line');
+    assert.strictEqual(result.description, 'This is a description\nAnother line');
+  });
+
   it('should parse @param annotations', () => {
     const result = parseDocComment('---@param x number The x coordinate\n---@param y number The y coordinate');
+    assert.strictEqual(result.params.length, 2);
+    assert.deepStrictEqual(result.params[0], { name: 'x', type: 'number', description: 'The x coordinate' });
+    assert.deepStrictEqual(result.params[1], { name: 'y', type: 'number', description: 'The y coordinate' });
+  });
+
+  it('should parse @param annotations with two hyphens', () => {
+    const result = parseDocComment('--@param x number The x coordinate\n--@param y number The y coordinate');
     assert.strictEqual(result.params.length, 2);
     assert.deepStrictEqual(result.params[0], { name: 'x', type: 'number', description: 'The x coordinate' });
     assert.deepStrictEqual(result.params[1], { name: 'y', type: 'number', description: 'The y coordinate' });
@@ -76,8 +88,21 @@ describe('parseDocComment', () => {
     assert.deepStrictEqual(result.params[0], { name: 'x', type: undefined, description: 'The x coordinate' });
   });
 
+  it('should parse @param without type with two hyphens', () => {
+    const result = parseDocComment('--@param x The x coordinate');
+    assert.strictEqual(result.params.length, 1);
+    assert.deepStrictEqual(result.params[0], { name: 'x', type: undefined, description: 'The x coordinate' });
+  });
+
   it('should parse @return annotations', () => {
     const result = parseDocComment('---@return number The result\n---@return string Error message');
+    assert.strictEqual(result.returns.length, 2);
+    assert.deepStrictEqual(result.returns[0], { type: 'number', description: 'The result' });
+    assert.deepStrictEqual(result.returns[1], { type: 'string', description: 'Error message' });
+  });
+
+  it('should parse @return annotations with two hyphens', () => {
+    const result = parseDocComment('--@return number The result\n--@return string Error message');
     assert.strictEqual(result.returns.length, 2);
     assert.deepStrictEqual(result.returns[0], { type: 'number', description: 'The result' });
     assert.deepStrictEqual(result.returns[1], { type: 'string', description: 'Error message' });
@@ -89,8 +114,21 @@ describe('parseDocComment', () => {
     assert.deepStrictEqual(result.returns[0], { type: undefined, description: 'The result' });
   });
 
+  it('should parse @return without type with two hyphens', () => {
+    const result = parseDocComment('--@return The result');
+    assert.strictEqual(result.returns.length, 1);
+    assert.deepStrictEqual(result.returns[0], { type: undefined, description: 'The result' });
+  });
+
   it('should parse @field annotations', () => {
     const result = parseDocComment('---@field x number X coordinate\n---@field y number Y coordinate');
+    assert.strictEqual(result.fields.length, 2);
+    assert.deepStrictEqual(result.fields[0], { name: 'x', type: 'number', description: 'X coordinate' });
+    assert.deepStrictEqual(result.fields[1], { name: 'y', type: 'number', description: 'Y coordinate' });
+  });
+
+  it('should parse @field annotations with two hyphens', () => {
+    const result = parseDocComment('--@field x number X coordinate\n--@field y number Y coordinate');
     assert.strictEqual(result.fields.length, 2);
     assert.deepStrictEqual(result.fields[0], { name: 'x', type: 'number', description: 'X coordinate' });
     assert.deepStrictEqual(result.fields[1], { name: 'y', type: 'number', description: 'Y coordinate' });
@@ -101,13 +139,29 @@ describe('parseDocComment', () => {
     assert.strictEqual(result.type, 'number');
   });
 
+  it('should parse @type annotation with two hyphens', () => {
+    const result = parseDocComment('--@type number');
+    assert.strictEqual(result.type, 'number');
+  });
+
   it('should parse @class annotation', () => {
     const result = parseDocComment('---@class MyClass');
     assert.strictEqual(result.class, 'MyClass');
   });
 
+  it('should parse @class annotation with two hyphens', () => {
+    const result = parseDocComment('--@class MyClass');
+    assert.strictEqual(result.class, 'MyClass');
+  });
+
   it('should parse @class with parent', () => {
     const result = parseDocComment('---@class MyClass : BaseClass');
+    assert.strictEqual(result.class, 'MyClass');
+    assert.strictEqual(result.type, 'BaseClass');
+  });
+
+  it('should parse @class with parent with two hyphens', () => {
+    const result = parseDocComment('--@class MyClass : BaseClass');
     assert.strictEqual(result.class, 'MyClass');
     assert.strictEqual(result.type, 'BaseClass');
   });
@@ -118,8 +172,19 @@ describe('parseDocComment', () => {
     assert.strictEqual(result.type, 'number|string');
   });
 
+  it('should parse @alias annotation with two hyphens', () => {
+    const result = parseDocComment('--@alias MyType number|string');
+    assert.strictEqual(result.alias, 'MyType');
+    assert.strictEqual(result.type, 'number|string');
+  });
+
   it('should parse @enum annotation', () => {
     const result = parseDocComment('---@enum MyEnum');
+    assert.strictEqual(result.enum, 'MyEnum');
+  });
+
+  it('should parse @enum annotation with two hyphens', () => {
+    const result = parseDocComment('--@enum MyEnum');
     assert.strictEqual(result.enum, 'MyEnum');
   });
 
@@ -130,8 +195,20 @@ describe('parseDocComment', () => {
     assert.deepStrictEqual(result.see![1], { reference: 'http://example.com' });
   });
 
+  it('should parse @see annotation with two hyphens', () => {
+    const result = parseDocComment('--@see otherFunction\n--@see http://example.com');
+    assert.strictEqual(result.see!.length, 2);
+    assert.deepStrictEqual(result.see![0], { reference: 'otherFunction' });
+    assert.deepStrictEqual(result.see![1], { reference: 'http://example.com' });
+  });
+
   it('should parse @deprecated annotation', () => {
     const result = parseDocComment('---@deprecated');
+    assert.strictEqual(result.deprecated, true);
+  });
+
+  it('should parse @deprecated annotation with two hyphens', () => {
+    const result = parseDocComment('--@deprecated');
     assert.strictEqual(result.deprecated, true);
   });
 
@@ -147,9 +224,29 @@ describe('parseDocComment', () => {
     assert.strictEqual(result.deprecated, true);
   });
 
+  it('should parse mixed annotations and description with two hyphens', () => {
+    const input = `-- This is a description
+--@param x number The x coordinate
+--@return number The result
+--@deprecated`;
+    const result = parseDocComment(input);
+    assert.strictEqual(result.description, 'This is a description');
+    assert.strictEqual(result.params.length, 1);
+    assert.strictEqual(result.returns.length, 1);
+    assert.strictEqual(result.deprecated, true);
+  });
+
   it('should handle description after annotations', () => {
     const input = `---@param x number The x coordinate
 --- This description comes after`;
+    const result = parseDocComment(input);
+    assert.strictEqual(result.description, 'This description comes after');
+    assert.strictEqual(result.params.length, 1);
+  });
+
+  it('should handle description after annotations with two hyphens', () => {
+    const input = `--@param x number The x coordinate
+-- This description comes after`;
     const result = parseDocComment(input);
     assert.strictEqual(result.description, 'This description comes after');
     assert.strictEqual(result.params.length, 1);
@@ -160,6 +257,16 @@ describe('parseDocComment', () => {
 --- Second line
 ---@param x number
 --- Third line`;
+    const result = parseDocComment(input);
+    assert.strictEqual(result.description, 'First line\nSecond line');
+    assert.strictEqual(result.params.length, 1);
+  });
+
+  it('should handle multiple description lines with two hyphens', () => {
+    const input = `-- First line
+-- Second line
+--@param x number
+-- Third line`;
     const result = parseDocComment(input);
     assert.strictEqual(result.description, 'First line\nSecond line');
     assert.strictEqual(result.params.length, 1);
@@ -186,11 +293,35 @@ describe('getFunctionDocComment', () => {
     assert.strictEqual(result!.returns.length, 1);
   });
 
+  it('should parse doc comments from function with two hyphens', () => {
+    const func = createMockFunction([
+      '-- This is a test function',
+      '--@param x number The x coordinate',
+      '--@return number The result',
+    ]);
+    const result = getFunctionDocComment(func);
+    assert.ok(result);
+    assert.strictEqual(result!.description, 'This is a test function');
+    assert.strictEqual(result!.params.length, 1);
+    assert.strictEqual(result!.returns.length, 1);
+  });
+
   it('should handle empty comment lines', () => {
     const func = createMockFunction([
       '---',
       '---@param x number',
       '---',
+    ]);
+    const result = getFunctionDocComment(func);
+    assert.ok(result);
+    assert.strictEqual(result!.params.length, 1);
+  });
+
+  it('should handle empty comment lines with two hyphens', () => {
+    const func = createMockFunction([
+      '--',
+      '--@param x number',
+      '--',
     ]);
     const result = getFunctionDocComment(func);
     assert.ok(result);
@@ -205,6 +336,23 @@ describe('getFunctionDocCommentString', () => {
       '---@param x number The x coordinate',
       '---@return number The result',
       '---@deprecated',
+    ]);
+    const result = getFunctionDocCommentString(func);
+    assert.ok(result);
+    assert.ok(result!.includes('Test function'));
+    assert.ok(result!.includes('**Parameters:**'));
+    assert.ok(result!.includes('`x`: *number* - The x coordinate'));
+    assert.ok(result!.includes('**Returns:**'));
+    assert.ok(result!.includes('`number` The result'));
+    assert.ok(result!.includes('**@deprecated**'));
+  });
+
+  it('should return formatted markdown string with two hyphens', () => {
+    const func = createMockFunction([
+      '-- Test function',
+      '--@param x number The x coordinate',
+      '--@return number The result',
+      '--@deprecated',
     ]);
     const result = getFunctionDocCommentString(func);
     assert.ok(result);

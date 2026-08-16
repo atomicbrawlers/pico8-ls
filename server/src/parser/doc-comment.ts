@@ -111,19 +111,19 @@ export function parseDocComment(docComment: string): ParsedDocComment {
   for (const line of lines) {
     const trimmed = line.trim();
 
-    // Check for annotation tags
+    // Check for annotation tags (support both -- and --- prefixes)
     // @param name [type] description - type is optional
-    const paramMatch = /^---@param\s+(\S+)(?:\s+(\S+))?\s*(.*)$/.exec(trimmed);
+    const paramMatch = /^---?@param\s+(\S+)(?:\s+(\S+))?\s*(.*)$/.exec(trimmed);
     // @return [type] description - type is optional
-    const returnMatch = /^---@return\s+(?:(\S+)\s+)?(.*)$/.exec(trimmed);
+    const returnMatch = /^---?@return\s+(?:(\S+)\s+)?(.*)$/.exec(trimmed);
     // @field name [type] description - type is optional
-    const fieldMatch = /^---@field\s+(\S+)(?:\s+(\S+))?\s*(.*)$/.exec(trimmed);
-    const typeMatch = /^---@type\s+(.+)$/.exec(trimmed);
-    const classMatch = /^---@class\s+(\S+)(?:\s*:\s*(.+))?$/.exec(trimmed);
-    const aliasMatch = /^---@alias\s+(\S+)\s+(.+)$/.exec(trimmed);
-    const enumMatch = /^---@enum\s+(\S+)$/.exec(trimmed);
-    const seeMatch = /^---@see\s+(.+)$/.exec(trimmed);
-    const deprecatedMatch = /^---@deprecated\s*$/.exec(trimmed);
+    const fieldMatch = /^---?@field\s+(\S+)(?:\s+(\S+))?\s*(.*)$/.exec(trimmed);
+    const typeMatch = /^---?@type\s+(.+)$/.exec(trimmed);
+    const classMatch = /^---?@class\s+(\S+)(?:\s*:\s*(.+))?$/.exec(trimmed);
+    const aliasMatch = /^---?@alias\s+(\S+)\s+(.+)$/.exec(trimmed);
+    const enumMatch = /^---?@enum\s+(\S+)$/.exec(trimmed);
+    const seeMatch = /^---?@see\s+(.+)$/.exec(trimmed);
+    const deprecatedMatch = /^---?@deprecated\s*$/.exec(trimmed);
 
     if (paramMatch) {
       inDescription = false;
@@ -209,13 +209,13 @@ export function parseDocComment(docComment: string): ParsedDocComment {
     } else if (deprecatedMatch) {
       inDescription = false;
       result.deprecated = true;
-    } else if (trimmed.startsWith('---')) {
-      // Regular comment line (part of description)
+    } else if (trimmed.startsWith('--')) {
+      // Regular comment line (part of description) - support both -- and ---
       // Only add to description if we haven't seen any annotations yet
       // OR if we haven't captured any description yet (allow description after annotations if no prior description)
       if (inDescription || descriptionLines.length === 0) {
-        // Remove the leading --- and optional space
-        const descLine = trimmed.replace(/^---\s?/, '');
+        // Remove the leading -- or --- and optional space
+        const descLine = trimmed.replace(/^---?\s?/, '');
         descriptionLines.push(descLine);
       }
     }
